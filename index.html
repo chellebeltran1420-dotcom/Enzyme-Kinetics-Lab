@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enzyme Kinetics Lab · Catalase Activity</title>
+    <!-- Tailwind CDN (development only, but fine for demo) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font for professional look -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..700;1,14..32,400..700&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        canvas { display: block; width: 100%; height: auto; border-radius: 1rem; background: #ffffff; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); }
+        .control-panel { background: #f8fafc; border-radius: 1rem; }
+        .rate-bar { transition: width 0.2s ease; }
+        .explanation-card { border-left: 4px solid #2563eb; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+
+    <!-- header -->
+    <header class="bg-gradient-to-r from-indigo-700 to-blue-600 text-white shadow-lg">
+        <div class="container mx-auto px-6 py-8">
+            <h1 class="text-4xl font-bold tracking-tight">🧪 Enzyme Kinetics Lab · Catalase</h1>
+            <p class="text-indigo-200 text-lg mt-2 max-w-3xl">Manipulate conditions and watch the reaction in real time. Learn how enzymes work—scientifically accurate.</p>
+        </div>
+    </header>
+
+    <!-- main container -->
+    <main class="container mx-auto px-4 py-8 max-w-7xl">
+        <div class="grid lg:grid-cols-3 gap-6">
+            <!-- left: canvas + animation -->
+            <div class="lg:col-span-2 space-y-4">
+                <div class="bg-white p-4 rounded-2xl shadow-xl">
+                    <canvas id="enzymeCanvas" width="700" height="400" class="border border-slate-200"></canvas>
+                </div>
+
+                <!-- real‑time explanation card -->
+                <div class="explanation-card bg-white p-5 rounded-xl shadow-sm">
+                    <div class="flex items-start gap-3">
+                        <span class="text-2xl">🔬</span>
+                        <div>
+                            <h2 class="text-sm uppercase tracking-wider text-blue-600 font-semibold">current interpretation</h2>
+                            <p id="explanationText" class="text-base font-medium mt-1 leading-relaxed">Adjust sliders to see how conditions affect reaction rate.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- right: controls & stats -->
+            <div class="control-panel p-6 shadow-xl space-y-6">
+                <h3 class="font-semibold text-lg border-b pb-2">⚙️ experimental parameters</h3>
+
+                <!-- substrate slider -->
+                <div>
+                    <div class="flex justify-between text-sm"><span>🧫 Substrate concentration [S]</span> <span id="substrateVal" class="font-mono bg-white px-2 py-0.5 rounded">50 µM</span></div>
+                    <input type="range" id="substrateSlider" min="0" max="100" value="50" class="w-full accent-blue-600">
+                </div>
+
+                <!-- enzyme slider -->
+                <div>
+                    <div class="flex justify-between text-sm"><span>🧬 Enzyme concentration [E]</span> <span id="enzymeVal" class="font-mono bg-white px-2 py-0.5 rounded">50 nM</span></div>
+                    <input type="range" id="enzymeSlider" min="0" max="100" value="50" class="w-full accent-blue-600">
+                </div>
+
+                <!-- temperature slider -->
+                <div>
+                    <div class="flex justify-between text-sm"><span>🌡️ Temperature</span> <span id="tempVal" class="font-mono bg-white px-2 py-0.5 rounded">37 °C</span></div>
+                    <input type="range" id="tempSlider" min="0" max="70" value="37" class="w-full accent-orange-500">
+                </div>
+
+                <!-- pH slider -->
+                <div>
+                    <div class="flex justify-between text-sm"><span>🧴 pH</span> <span id="phVal" class="font-mono bg-white px-2 py-0.5 rounded">7.0</span></div>
+                    <input type="range" id="phSlider" min="0" max="14" value="7.0" step="0.1" class="w-full accent-green-600">
+                </div>
+
+                <!-- reaction rate display with bar -->
+                <div class="bg-white p-4 rounded-xl mt-6">
+                    <div class="flex justify-between items-center">
+                        <span class="font-semibold">⚡ reaction rate</span>
+                        <span id="rateValue" class="text-xl font-bold text-blue-700">0.00</span>
+                    </div>
+                    <div class="w-full bg-slate-200 h-4 rounded-full mt-2 overflow-hidden">
+                        <div id="rateBar" class="h-full bg-blue-500 rate-bar" style="width: 0%;"></div>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-2">µmol/min · relative to Vmax</p>
+                </div>
+
+                <!-- reset button -->
+                <button id="resetBtn" class="w-full bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-medium py-3 rounded-xl transition flex items-center justify-center gap-2">
+                    <span>⟲</span> Reset to optimal conditions
+                </button>
+
+                <!-- scientific note -->
+                <div class="text-xs text-slate-400 border-t pt-4">
+                    <p>⚡ Catalase (optimum 37°C, pH 7). Michaelis‑Menten kinetics with thermal denaturation above 50°C and pH inactivation. Substrate: H₂O₂ → O₂ + H₂O.</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        (function() {
+            // --- canvas setup ---
+            const canvas = document.getElementById('enzymeCanvas');
+            const ctx = canvas.getContext('2d');
+            const width = canvas.width, height = canvas.height;
+
+            // --- DOM elements ---
+            const substrateSlider = document.getElementById('substrateSlider');
+            const enzymeSlider = document.getElementById('enzymeSlider');
+            const tempSlider = document.getElementById('tempSlider');
+            const phSlider = document.getElementById('phSlider');
+            const substrateVal = document.getElementById('substrateVal');
+            const enzymeVal = document.getElementById('enzymeVal');
+            const tempVal = document.getElementById('tempVal');
+            const phVal = document.getElementById('phVal');
+            const rateValue = document.getElementById('rateValue');
+            const rateBar = document.getElementById('rateBar');
+            const explanationText = document.getElementById('explanationText');
+            const resetBtn = document.getElementById('resetBtn');
+
+            // --- current values (initially optimal) ---
+            let S = 50;        // substrate (0-100)
+            let E = 50;        // enzyme (0-100)
+            let T = 37;        // temperature °C
+            let pH = 7.0;      // pH
+
+            // --- animation variables (for floating bubbles) ---
+            let bubbles = [];
+            const MAX_BUBBLES = 40;
+
+            for (let i = 0; i < MAX_BUBBLES; i++) {
+                bubbles.push({
+                    x: Math.random() * width,
+                    y: height - 20 - Math.random() * 80,
+                    radius: 2 + Math.random() * 8,
+                    speed: 0.5 + Math.random() * 2,
+                });
+            }
+
+            // --- Michaelis-Menten + modifiers ---
+            function calculateRate() {
+                // Base rate using Michaelis-Menten: (Vmax * [S]) / (Km + [S])
+                // Vmax proportional to [E]
+                const Km = 25; // constant for visualization
+                const Vmax = E * 1.2; // scale factor
+
+                let rate = (Vmax * S) / (Km + S);
+
+                // Temperature effect: gaussian around 37°C, denaturation above 50
+                let tempFactor = Math.exp(-Math.pow((T - 37) / 15, 2)); // broad optimum
+                if (T > 50) tempFactor *= Math.max(0, 1 - (T - 50) / 20); // denature above 50
+
+                // pH effect: optimal at pH 7, bell curve width 2
+                let pHFactor = Math.exp(-Math.pow((pH - 7) / 2, 2));
+
+                // final rate, normalized to max around 100
+                let finalRate = rate * tempFactor * pHFactor;
+                finalRate = Math.min(100, Math.max(0, finalRate));
+                return finalRate;
+            }
+
+            // --- update displayed values and explanation ---
+            function updateUI() {
+                // update slider readouts
+                substrateVal.textContent = Math.round(S) + ' µM';
+                enzymeVal.textContent = Math.round(E) + ' nM';
+                tempVal.textContent = Math.round(T) + ' °C';
+                phVal.textContent = pH.toFixed(1);
+
+                const rate = calculateRate();
+                rateValue.textContent = rate.toFixed(2);
+                rateBar.style.width = rate + '%';
+
+                // generate explanation
+                let explanation = '';
+                if (T > 60) explanation = '🔥 Enzyme denatured: temperature too high, active sites destroyed.';
+                else if (T > 50) explanation = '⚠️ High temperature: enzyme denaturing, rapid loss of activity.';
+                else if (T < 20) explanation = '❄️ Low temperature: molecular motion slow, reaction rate reduced.';
+                else if (pH < 3 || pH > 11) explanation = '🧪 Extreme pH: enzyme structure disrupted, irreversible inactivation.';
+                else if (pH < 5) explanation = '⬇️ Acidic: pH too low, active site protonation affects binding.';
+                else if (pH > 9) explanation = '⬆️ Alkaline: pH too high, active site deprotonated.';
+                else if (S < 10) explanation = '🧫 Substrate limited: rate depends almost linearly on [S].';
+                else if (S > 80) explanation = '⚡ Near Vmax: enzyme saturated, rate limited by catalytic steps.';
+                else if (E < 15) explanation = '🧬 Few enzymes: adding more enzyme would increase rate proportionally.';
+                else explanation = '✅ Near optimal: enzyme works efficiently.';
+
+                // add quantitative insight
+                explanation += ` (V = ${rate.toFixed(1)} % of max)`;
+                explanationText.textContent = explanation;
+            }
+
+            // --- draw the beaker, enzymes, substrate, bubbles ---
+            function drawScene() {
+                ctx.clearRect(0, 0, width, height);
+
+                // draw beaker (glass shape)
+                ctx.fillStyle = '#f1f5f9';
+                ctx.strokeStyle = '#334155';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(100, 80);
+                ctx.lineTo(100, height - 60);
+                ctx.quadraticCurveTo(200, height - 20, 300, height - 60);
+                ctx.lineTo(300, 80);
+                ctx.stroke();
+                ctx.fillStyle = 'rgba(255,255,255,0.3)';
+                ctx.fill();
+
+                // draw liquid (reaction mixture)
+                ctx.fillStyle = 'rgba(186, 230, 253, 0.4)'; // light blue
+                ctx.beginPath();
+                ctx.moveTo(105, height - 70);
+                ctx.lineTo(105, height - 70 - (E * 0.5)); // enzyme level (visual)
+                ctx.lineTo(295, height - 70 - (E * 0.5));
+                ctx.lineTo(295, height - 70);
+                ctx.fill();
+
+                // draw substrate molecules (small circles) - number proportional to S
+                ctx.fillStyle = '#94a3b8';
+                for (let i = 0; i < S / 5; i++) {
+                    let x = 130 + (i * 17) % 150;
+                    let y = height - 80 - Math.floor(i / 10) * 15;
+                    ctx.beginPath();
+                    ctx.arc(x, y, 4, 0, 2*Math.PI);
+                    ctx.fillStyle = '#475569';
+                    ctx.fill();
+                }
+
+                // draw enzyme molecules (larger, with active site) - number proportional to E
+                for (let i = 0; i < E / 8; i++) {
+                    let x = 200 + (i * 25) % 140;
+                    let y = height - 90 - Math.floor(i / 6) * 25;
+                    // enzyme body
+                    ctx.fillStyle = '#f97316';
+                    ctx.beginPath();
+                    ctx.arc(x, y, 10, 0, 2*Math.PI);
+                    ctx.fill();
+                    // active site
+                    ctx.fillStyle = '#facc15';
+                    ctx.beginPath();
+                    ctx.arc(x + 4, y - 3, 4, 0, 2*Math.PI);
+                    ctx.fill();
+                }
+
+                // update and draw bubbles (rate affects bubble creation)
+                const rate = calculateRate();
+                // bubble generation based on rate
+                for (let b of bubbles) {
+                    b.y -= b.speed * (rate / 30); // speed proportional to rate
+                    if (b.y < 20) {
+                        b.y = height - 40;
+                        b.x = 180 + Math.random() * 120;
+                    }
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, b.radius, 0, 2 * Math.PI);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+                    ctx.fill();
+                    ctx.strokeStyle = '#60a5fa';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                }
+
+                // label
+                ctx.fillStyle = '#1e293b';
+                ctx.font = 'bold 12px Inter';
+                ctx.fillText('H₂O₂ → O₂ + H₂O', 130, 50);
+            }
+
+            // --- animation loop ---
+            function animate() {
+                drawScene();
+                requestAnimationFrame(animate);
+            }
+            animate();
+
+            // --- event listeners for sliders ---
+            function updateFromSliders() {
+                S = parseFloat(substrateSlider.value);
+                E = parseFloat(enzymeSlider.value);
+                T = parseFloat(tempSlider.value);
+                pH = parseFloat(phSlider.value);
+                updateUI();
+            }
+
+            substrateSlider.addEventListener('input', updateFromSliders);
+            enzymeSlider.addEventListener('input', updateFromSliders);
+            tempSlider.addEventListener('input', updateFromSliders);
+            phSlider.addEventListener('input', updateFromSliders);
+
+            // reset to optimal
+            resetBtn.addEventListener('click', () => {
+                substrateSlider.value = 50;
+                enzymeSlider.value = 50;
+                tempSlider.value = 37;
+                phSlider.value = 7.0;
+                updateFromSliders();
+            });
+
+            // initial update
+            updateFromSliders();
+
+            // handle window resize if needed (canvas size fixed, so ignore)
+        })();
+    </script>
+</body>
+</html>
